@@ -45,6 +45,10 @@ func DefaultConfig() Config {
 func Do(ctx context.Context, cfg Config, op func(ctx context.Context) error) error {
 	var lastErr error
 
+	if cfg.MaxAttempts < 1 {
+		cfg.MaxAttempts = 1
+	}
+
 	for attempt := 1; attempt <= cfg.MaxAttempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -88,7 +92,8 @@ func calculateDelay(cfg Config, attempt int) time.Duration {
 		delay = time.Duration(float64(cfg.InitialDelay) * mult)
 	}
 
-	if delay > cfg.MaxDelay {
+	// A zero MaxDelay means no cap.
+	if cfg.MaxDelay > 0 && delay > cfg.MaxDelay {
 		delay = cfg.MaxDelay
 	}
 

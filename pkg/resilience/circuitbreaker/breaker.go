@@ -23,12 +23,12 @@ type Options struct {
 }
 
 type Breaker struct {
-	mu           sync.RWMutex
-	state        State
-	failures     uint32
-	successes    uint32
-	options      Options
-	lastChanged  time.Time
+	mu          sync.RWMutex
+	state       State
+	failures    uint32
+	successes   uint32
+	options     Options
+	lastChanged time.Time
 }
 
 func New(opts Options) *Breaker {

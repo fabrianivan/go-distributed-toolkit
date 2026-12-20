@@ -36,3 +36,27 @@ func TestEventBus(t *testing.T) {
 		t.Fatalf("expected 2 received events, got %d", len(received))
 	}
 }
+
+func TestUnsubscribe(t *testing.T) {
+	bus := New[string]()
+	unsubscribe := bus.Subscribe("order.created", func(ctx context.Context, p string) {
+		t.Errorf("handler called after unsubscribe")
+	})
+	unsubscribe()
+
+	bus.mu.RLock()
+	n := len(bus.subscribers["order.created"])
+	bus.mu.RUnlock()
+	if n != 0 {
+		t.Fatalf("expected 0 subscribers after unsubscribe, got %d", n)
+	}
+}
+
+func TestWildcardRequiresSeparator(t *testing.T) {
+	if !matchTopic("order.*", "order.created") {
+		t.Fatal("order.* should match order.created")
+	}
+	if matchTopic("order.*", "orders.created") {
+		t.Fatal("order.* should not match orders.created")
+	}
+}

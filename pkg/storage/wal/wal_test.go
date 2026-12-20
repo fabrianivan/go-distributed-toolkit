@@ -44,3 +44,32 @@ func TestWALAppendAndScan(t *testing.T) {
 	_ = log.Close()
 	_ = os.Remove(logPath)
 }
+
+func TestWALReopenContinuesIndex(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "commit.wal")
+
+	w, err := Open(logPath)
+	if err != nil {
+		t.Fatalf("failed to open WAL: %v", err)
+	}
+	if _, err := w.Append(1, []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Append(1, []byte("b")); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+
+	w, err = Open(logPath)
+	if err != nil {
+		t.Fatalf("failed to reopen WAL: %v", err)
+	}
+	defer w.Close()
+	idx, err := w.Append(1, []byte("c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idx != 3 {
+		t.Fatalf("expected index 3 after reopen, got %d", idx)
+	}
+}

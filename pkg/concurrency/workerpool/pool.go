@@ -8,8 +8,8 @@ import (
 )
 
 var (
-	ErrPoolClosed   = errors.New("workerpool: pool is closed")
-	ErrQueueFull    = errors.New("workerpool: job queue is full")
+	ErrPoolClosed = errors.New("workerpool: pool is closed")
+	ErrQueueFull  = errors.New("workerpool: job queue is full")
 )
 
 type Task[T any, R any] struct {
@@ -30,6 +30,7 @@ type Pool[T any, R any] struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	wg         sync.WaitGroup
+	mu         sync.RWMutex // guards closing tasksChan against concurrent Submit
 	closed     atomic.Bool
 	active     atomic.Int64
 	completed  atomic.Uint64
@@ -86,6 +87,11 @@ func (p *Pool[T, R]) worker() {
 }
 
 func (p *Pool[T, R]) Submit(ctx context.Context, input T, exec func(ctx context.Context, in T) (R, error)) (<-chan Result[R], error) {
+	// Hold the read lock while sending so Stop cannot close tasksChan
+	// between the closed check and the send (send on closed channel panics).
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
 	if p.closed.Load() {
 		return nil, ErrPoolClosed
 	}
@@ -110,10 +116,23 @@ func (p *Pool[T, R]) Submit(ctx context.Context, input T, exec func(ctx context.
 }
 
 func (p *Pool[T, R]) Stop() {
-	if p.closed.CompareAndSwap(false, true) {
-		p.cancel()
-		close(p.tasksChan)
-		p.wg.Wait()
+	p.mu.Lock()
+	if !p.closed.CompareAndSwap(false, true) {
+		p.mu.Unlock()
+		return
+	}
+	p.cancel()
+	close(p.tasksChan)
+	p.mu.Unlock()
+
+	p.wg.Wait()
+
+	// Tasks still queued were never run; answer them so callers waiting on
+	// their result channel do not block forever.
+	for task := range p.tasksChan {
+		if task.Result != nil {
+			task.Result <- Result[R]{Err: ErrPoolClosed}
+		}
 	}
 }
 
