@@ -30,7 +30,14 @@ func Open(path string) (*WAL, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &WAL{file: f}, nil
+	w := &WAL{file: f}
+	// Recover the last index so appends after a reopen continue the
+	// sequence instead of starting again at 1.
+	if err := w.Scan(func(Record) error { return nil }); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return w, nil
 }
 
 func (w *WAL) Append(recType uint16, data []byte) (uint64, error) {
